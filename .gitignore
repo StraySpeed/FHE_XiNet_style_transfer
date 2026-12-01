@@ -4,3 +4,22 @@ checkpoints
 checkpoints/
 *.pth
 __pycache__/
+.venv/
+.pytest_cache/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+assets/
+work/
+*.npy
+*.pt
+docs/
+artifacts/
+tmp/
+# Local measurements, including legacy malformed artifact directory names.
+/artifacts*/
+
+# User-provided datasets.
+/data/
+tests/

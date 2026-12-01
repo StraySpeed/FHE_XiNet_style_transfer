@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fhe-xinet"
+version = "0.2.0"
+description = "XiNet teacher, FHE-friendly student distillation, and CKKS inference"
+requires-python = ">=3.10"
+dynamic = ["dependencies"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<9"]
+distill = ["torchvision==0.20.1", "filelock>=3.12,<5"]
+
+[project.scripts]
+xinet-distill = "fhe_distill.cli:main"
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements-fhe.txt"]}
+
+[tool.setuptools]
+packages = ["fhe_xinet", "fhe_distill", "fhe_tools"]
+py-modules = ["transformer"]
+package-dir = {fhe_xinet = "src/fhe_xinet", fhe_distill = "src/fhe_distill", fhe_tools = "src/fhe_tools"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+

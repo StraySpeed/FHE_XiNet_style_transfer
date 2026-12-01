@@ -1,0 +1,43 @@
+{
+  "teacher": {
+    "style": "all"
+  },
+  "student": {
+    "architecture": "fhe_style",
+    "width": "c64",
+    "residual_blocks": 3,
+    "activation": "aespa_herpn"
+  },
+  "data": {
+    "cache": "assets/activation_pairs_1800_v1"
+  },
+  "training": {
+    "device": "cpu",
+    "steps": 6000,
+    "batch_size": 8,
+    "seed": 11,
+    "lr": 0.001,
+    "eval_every": 500,
+    "threads": 2,
+    "bn_freeze_after": 4500,
+    "weight_decay": 0.0001,
+    "gradient_clip": 1.0,
+    "record_unstable_eval": true
+  },
+  "loss": {
+    "range_weight": 0.01,
+    "peak_weight": 0.01,
+    "soft_bound": 2.0,
+    "peak_bound": 4.0,
+    "perceptual_weight": 0.0,
+    "gram_weight": 0.0,
+    "edge_weight": 0.351732410622913
+  },
+  "output": "models/student_relu_herpn",
+  "curriculum": {
+    "type": "relu_to_herpn",
+    "relu_steps": 3000,
+    "blend_steps": 1000,
+    "bn_settle_steps": 500
+  }
+}
