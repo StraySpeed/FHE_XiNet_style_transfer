@@ -1,135 +1,167 @@
 # FHE XiNet Style Transfer
 
-XiNet 교사를 이용해 128×128 화풍 변환 학생 모델을 증류하고, 학생의 전체 연산을 RNS-CKKS로 실행하는 프로젝트입니다. Picasso muse와 Spaghetti를 지원합니다.
+Privacy-preserving neural style transfer through **knowledge distillation and RNS-CKKS inference**. A small student learns a pretrained XiNet teacher's output, then evaluates a complete 128 × 128 image-to-image network on encrypted inputs using CPU or GPU backends.
 
-저자 저장소 [AlbertoAncilotto/XiNet_style_transfer](https://github.com/AlbertoAncilotto/XiNet_style_transfer)의 이력을 유지합니다. 원본 `transformer.py`와 `pretrained/*.onnx`는 보존하며, 체크포인트 호환 구현과 학생 모델은 별도로 관리합니다. 원본 기준 커밋은 `486a9b72dccb280dce9b06170e6d86f9ada4f375`입니다.
+This project is a fork of [AlbertoAncilotto/XiNet_style_transfer](https://github.com/AlbertoAncilotto/XiNet_style_transfer), the original authors' repository. The upstream `transformer.py` and public ONNX checkpoints are preserved. Checkpoint conversion, student models, distillation, and encrypted inference are maintained separately. The pinned upstream checkpoint revision is `486a9b72dccb280dce9b06170e6d86f9ada4f375`.
 
-## 공개 코드 구성
+**The reported model is the Spaghetti c64 HerPN student trained for 3,000 steps, with BN statistics frozen after step 1,000.** The tools also support the public Picasso checkpoint; results below concern only the selected Spaghetti student.
 
-| 구성 | 위치 | 역할 |
+![Client sends an encrypted image and evaluation keys; server returns an encrypted stylized image](figures/figure_14x-8.png)
+
+The server evaluates encrypted images using plaintext model weights and evaluation keys. The client keeps the secret key and decrypts the result. No bootstrapping or intermediate decryption is used. The executables are local benchmarks with logical client/server separation, not a deployed network service. Model weights are not encrypted in this design.
+
+## Repository guide
+
+| Component | Location | Purpose |
 |---|---|---|
-| 원본 XiNet | [transformer.py](transformer.py), [pretrained/](pretrained/) | 저자 모델 파일과 공개 ONNX 가중치 |
-| 교사 호환 모델 | [src/fhe_xinet/teacher.py](src/fhe_xinet/teacher.py) | 두 공개 체크포인트의 실제 구조를 재현하는 PyTorch 모델 |
-| FHE 학생 | [src/fhe_xinet/student.py](src/fhe_xinet/student.py) | c64 인코더·디코더, 잔차 블록 3개, 2차 활성화 6개 |
-| 공통 빌딩 블록 | [src/fhe_xinet/](src/fhe_xinet/) | 활성화·잔차 블록·추론용 계수 합치기; 학습 코드는 포함하지 않음 |
-| 증류 파이프라인 | [src/fhe_distill/](src/fhe_distill/), [scripts/distill.py](scripts/distill.py) | 데이터·손실·학습·평가·체크포인트; 학습 진입점 하나 |
-| 변환 도구 | [src/fhe_tools/](src/fhe_tools/) | 교사 ONNX 이식·검증, 데이터 준비, CKKS 내보내기 |
-| CKKS Naive | [ckks/naive.cpp](ckks/naive.cpp), [ckks/encrypted.h](ckks/encrypted.h) | 표준 OpenFHE 인코딩과 곱셈·덧셈으로 실행하는 기준선 |
-| CKKS Optimized | [ckks/main.cpp](ckks/main.cpp), [ckks/optimized.h](ckks/optimized.h) | 공개 가중치 인코딩과 곱셈·누적 최적화 |
-| Optimized GPU 옵션 | [ckks_fides/](ckks_fides/) | 같은 학생·그래프의 FIDESlib GPU 실행 및 가중치 준비 시간 분리 |
+| Original XiNet | [transformer.py](transformer.py), [pretrained/](pretrained/) | Preserved upstream model and ONNX checkpoints |
+| Checkpoint-compatible teacher | [src/fhe_xinet/teacher.py](src/fhe_xinet/teacher.py) | PyTorch graph matching the public checkpoints |
+| Student and building blocks | [src/fhe_xinet/](src/fhe_xinet/) | Models, activations, residual blocks, and inference folding |
+| Distillation | [src/fhe_distill/](src/fhe_distill/), [scripts/distill.py](scripts/distill.py) | One training entry point for configuration, training, and evaluation |
+| Pipeline tools | [scripts/](scripts/), [src/fhe_tools/](src/fhe_tools/) | Download, conversion, validation, data preparation, inference, and CKKS export |
+| CPU CKKS | [ckks/](ckks/README.md) | Naive and optimized OpenFHE C++ executables |
+| GPU CKKS | [ckks_fides/](ckks_fides/README.md) | FIDESlib GPU inference and a streamed CPU comparison |
+| Optimization ablation | [ablation/](ablation/README.md) | BSGS, delayed rescaling, HerPN folding, and residual gain folding experiments |
+| Report illustrations | [figures/](figures/) | Architecture and optimization diagrams |
 
-CKKS 두 버전은 모델·그래프·패킹·암호 파라미터를 공유합니다. 여기서 Naive는 **커스텀 인코더와 fused multiply-add를 적용하기 전 기준선**입니다. 이 기준선에도 SIMD 패킹, BSGS, 회전 사전 계산은 포함되어 있습니다. GPU 옵션은 별도 학생 모델이 아닙니다.
+The CPU and GPU backends evaluate the same student. Here, **naive** means before the custom public-weight encoder and fused multiply-add: it already includes packing, BSGS, rotation reuse, delayed rescaling, and folding. The all-off optimization baseline is implemented separately in `ablation/`.
 
-`legacy_student.py`와 관련 로더는 이전 체크포인트 호환을 위해 유지합니다. 기본 공개 실행 경로는 `student.py`의 c64 모델입니다.
+## Teacher and distilled student
 
-## 설치
+**Teacher: public Spaghetti XiNet checkpoint.**
 
-Python 3.10 가상환경에서 프로젝트 루트를 기준으로 실행합니다.
+![Spaghetti XiNet teacher: encoder, five residual blocks, and decoder](figures/figure_34x-8.png)
+
+**Student: c64 encoder-decoder with three residual blocks.**
+
+![FHE-friendly student with average pooling, HerPN, nearest upsampling, and skip connections](figures/figure_44x-8.png)
+
+The student uses 16/32/64 channels, 13 convolutions, six quadratic activations, two average-pooling stages, nearest-neighbor upsampling, and two encoder-to-decoder skip connections. Its output head is linear. It has 258,083 trainable parameters and 258,403 exported inference coefficients, compared with 872,016 coefficients in the public Spaghetti teacher. Convolution MACs at 128 × 128 are 320,339,968 for the student and 1,052,983,296 for the teacher; these are plaintext operation counts, not CKKS costs.
+
+![Knowledge distillation from teacher predictions to the student](figures/figure_24x-8.png)
+
+Training uses teacher outputs as targets. The selected recipe uses 1,800 training faces, 200 reserved calibration faces, and 200 validation faces; AdamW, batch size 8, learning rate 0.001, and seed 11. The loss is normalized-pixel MSE + 0.25 L1, with activation range and peak penalties of weight 0.01 each. There are no perceptual/Gram/edge loss terms in this baseline.
+
+HerPN uses degree-two **Hermite** bases and per-basis normalization. Once BN statistics are fixed, each activation is folded into a channelwise `a*x^2 + b*x + c`. Residual gains are absorbed into the second convolution's weights and bias. These are algebraic inference transformations; folding does not fit a new approximation to the trained HerPN function.
+
+## Install and run the teacher
+
+Run commands from the repository root. Use a Python 3.10 virtual environment for the pinned Python dependencies. The C++ backends require Linux or WSL; Python preprocessing and inference also work on Windows.
 
 ```bash
 python -m pip install -e ".[distill,dev]"
 python scripts/download_assets.py --style all
 python scripts/convert_checkpoint.py --style all
-```
-
-원본 교사 변환 결과는 `models/picasso/xinet_pytorch.pt`, `models/spaghetti/xinet_pytorch.pt`에 저장됩니다. CPU가 기본값이며, CUDA 학습은 해당 환경에 CUDA 지원 PyTorch를 설치한 뒤 `--device cuda`를 지정합니다. 원본 저자 학습 환경은 `requirements.txt`, 이 프로젝트 환경은 `requirements-fhe.txt`입니다.
-
-## 교사 변환 검증과 이미지 실행
-
-```bash
 python scripts/validate_checkpoint.py --style all
 python scripts/infer.py --checkpoint models/spaghetti/xinet_pytorch.pt --image assets/astronaut.png --output artifacts/teacher_example.png
 ```
 
-검증은 128×128의 실제·합성 입력을 사용합니다. 공개 Spaghetti 체크포인트는 기존 합성 그라데이션 입력에서 허용 오차를 넘는 알려진 사례가 있어 전체 검증이 종료 코드 1을 반환할 수 있습니다. 검증 기준을 완화하지 않고 입력별 결과를 기록합니다.
+The asset command verifies/downloads both public ONNX files and an example image. Conversion writes `models/picasso/xinet_pytorch.pt` and `models/spaghetti/xinet_pytorch.pt`. Both teachers are prepared because the data-cache builder currently generates targets for both styles.
 
-`infer.py`는 교사와 내보낸 학생 `final.pt`를 모두 지원합니다. 입력은 EXIF 방향 적용 후 중앙 기준 128×128 bilinear 리사이즈이며, PNG 저장 시에만 출력 범위를 제한합니다.
+The parity validator uses real and synthetic 128 × 128 inputs. Spaghetti has a known synthetic-gradient case that exceeds the ONNX/PyTorch tolerance, so validation can return exit code 1; inspect the per-input report rather than assuming universal parity.
 
-## 학생 증류: 하나의 진입점
+## Distill the selected student
 
-[configs/](configs/)에는 실행용 설정 두 개만 있습니다. 두 설정 모두 CPU를 기본으로 Picasso·Spaghetti를 학습합니다.
-
-| 설정 | 일정 | 목적 |
-|---|---|---|
-| [student_herpn.json](configs/student_herpn.json) | HerPN 3,000 step, 1,000 step 이후 BN 고정 | 기존 CKKS 기준선 재현 |
-| [student_relu_herpn.json](configs/student_relu_herpn.json) | ReLU 3,000 → 전환 1,000 → HerPN 500 → BN 고정 1,500 | A1 윤곽 손실을 적용한 최신 품질 후보 재현 |
-
-`data/images/train`, `data/images/val`에 겹치지 않는 이미지를 준비합니다. 기본 캐시는 학습 1,800장을 사용하므로 train에는 보정용으로 남길 이미지를 포함해 1,800장보다 많은 이미지가 필요합니다. CelebA 다운로드·분할 도구의 선택 사항은 `python scripts/prepare_celeba.py --help`에서 확인합니다. 데이터셋은 저장소에 포함하지 않습니다.
+The optional CelebA helper downloads verified source files and selects 2,000 train / 200 validation / 200 test images. The cache builder splits those 2,000 training images into 1,800 training and 200 calibration examples. The dataset and caches are not included in Git. Reuse an existing prepared dataset instead of rerunning the split command on the same output directory.
 
 ```bash
-python scripts/prepare_data.py --data data/images --cache assets/activation_pairs_1800_v1 --count 1800
-python scripts/distill.py --config configs/student_herpn.json --dry-run
+python scripts/prepare_celeba.py --output assets/celeba_2400
+python scripts/prepare_data.py --data assets/celeba_2400 --cache assets/activation_pairs_1800_v1 --count 1800
+python scripts/distill.py --config configs/student_herpn.json --style spaghetti --dry-run
 python scripts/distill.py --config configs/student_herpn.json --style spaghetti
-# 최신 후보: 필요한 경우 --device cuda 추가
-python scripts/distill.py --config configs/student_relu_herpn.json --style spaghetti
 ```
 
-출력 체크포인트:
+For a custom dataset, supply a directory containing disjoint `train/` and `val/` folders to `prepare_data.py`; the training folder must contain more than 1,800 images to leave a nonempty calibration split. The teacher and student do not need to have been trained on the same original dataset.
 
-- 기준선: `models/student_herpn/spaghetti/c64/aespa_herpn_freeze1000/final.pt`
-- 최신 후보: `models/student_relu_herpn/spaghetti/c64/aespa_herpn_freeze4500/final.pt`
+[student_herpn.json](configs/student_herpn.json) defaults to CPU. Add `--device cuda` with a compatible CUDA-enabled PyTorch installation to train on GPU. Use `--output models/my_run` for a separate run, or `--resume` with the same configuration to resume an existing compatible checkpoint.
 
-`final.pt`는 BN과 잔차 gain을 합친 추론용 체크포인트입니다. 학습 재개에는 `last.pt`와 같은 설정의 `--resume`을 사용합니다. 기존 결과를 덮어쓰지 않으려면 새 `--output`을 지정합니다.
+The default output folder is:
 
-기존 최신 Spaghetti 후보는 얼굴 200장에서 기준선보다 재현도가 좋았지만, 블록 체크무늬에서 큰 출력과 CKKS 오차가 관측되었습니다. 최신 후보를 모든 입력에 안정적인 모델로 취급하지 않습니다. 두 설정 모두 입력 분포에 따른 수치 검증이 필요합니다.
+```text
+models/student_herpn/spaghetti/c64/aespa_herpn_freeze1000/
+  last.pt    # Training state, including BN statistics; required for folding ablation
+  final.pt   # Folded polynomial student for plaintext and CKKS inference
+```
 
-## 평문 학생 → CKKS
+The preserved measured checkpoint is locally stored at `models/aespa_freeze1000_v1/spaghetti/herpn_frozen/final.pt`; its companion `last.pt` is used for ablation. The unified pipeline uses the new output path above. The alternate curriculum configuration and legacy checkpoint loaders remain available for compatibility; they are not the source of the reported results.
+
+## Run the student and export for CKKS
 
 ```bash
 python scripts/infer.py --checkpoint models/student_herpn/spaghetti/c64/aespa_herpn_freeze1000/final.pt --image assets/astronaut.png --output artifacts/student_example.png
 python scripts/export_ckks.py --checkpoint models/student_herpn/spaghetti/c64/aespa_herpn_freeze1000/final.pt --images assets/astronaut.png --output artifacts/ckks_payload
 ```
 
-`export_ckks.py`는 임의의 입력 이미지와 기존/신규 **c64·잔차 블록 3개·2차 활성화 학생**을 받습니다. 교사, ReLU 학생, 다른 폭이나 블록 수는 현재 C++ 그래프와 맞지 않으므로 거부합니다. 출력은 작은 FP64 텐서 파일과 PyTorch FP32/FP64 기준값이며, 대형 CKKS 인코딩 가중치 캐시를 만들지 않습니다.
+Preprocessing applies EXIF orientation and a center fit to 128 × 128 with bilinear resampling. The teacher receives BGR pixels in 0–255; the student receives BGR normalized as `pixel / 127.5 - 1`. Only saved display images are clipped. Numerical comparisons use raw outputs.
 
-Linux/WSL의 OpenFHE 1.5.0 환경에서:
+The export contains `weights.bin`, one sample `.bin` per input, PyTorch FP32/FP64 reference outputs, and a manifest. These are ordinary FP64 tensors, **not an encoded CKKS plaintext cache**. Input filenames must have unique stems. Use a new export directory for each run.
+
+The encrypted graph is fixed to 128 × 128, c64, three residual blocks, and quadratic activations. The exporter rejects teachers, ReLU students, and incompatible student architectures.
+
+### CPU: OpenFHE
+
+With OpenFHE 1.5.0 installed in Linux/WSL:
 
 ```bash
 cmake -S ckks -B ckks/build -DCMAKE_BUILD_TYPE=Release
 cmake --build ckks/build -j 2
 export OMP_NUM_THREADS=2
-# 두 명령은 같은 weights.bin과 입력을 사용하며 각각 새 출력 폴더가 필요합니다.
 ckks/build/xinet_ckks_naive encrypted artifacts/ckks_payload/weights.bin artifacts/ckks_naive_run artifacts/ckks_payload/astronaut.bin
 ckks/build/xinet_ckks encrypted artifacts/ckks_payload/weights.bin artifacts/ckks_optimized_run artifacts/ckks_payload/astronaut.bin
 ```
 
-빌드 조건, 평문·패킹 검증 및 결과 파일은 [CKKS 실행 안내](ckks/README.md), GPU 설치와 실행은 [FIDESlib 실행 안내](ckks_fides/README.md)를 참고합니다. CKKS 백엔드는 현재 128×128 c64 그래프에 고정되어 있습니다.
+See [CPU instructions](ckks/README.md) for dependency settings, packing checks, optimizations, and result fields. Both executables require new output directories.
 
-## 검증 및 파일 보존
+### GPU: FIDESlib
+
+The GPU path uses FIDESlib 2.2.0, its patched OpenFHE 1.6.1, and CUDA 12.8. From Linux/WSL:
 
 ```bash
-# download_assets와 convert_checkpoint를 먼저 실행합니다.
-python -m pytest tests -q
+python3 ckks_fides/build.py --prepare-env
+export OMP_NUM_THREADS=2
+~/fhe-xinet-fides-v1/app-gpu/xinet_streamed run artifacts/ckks_payload/weights.bin artifacts/fides_run artifacts/ckks_payload/astronaut.bin --tile=8
 ```
 
-`scripts/`에는 다운로드, 변환, 변환 검증, 데이터 준비, 증류, 추론, CKKS 내보내기만 남깁니다. 개선 실험의 조합 실행·비교·보고서 생성 스크립트와 실험 전용 설정은 공개 실행 경로에서 제거했습니다.
+The setup helper requires Python 3.12, an existing CPU OpenFHE 1.5.0 installation, and a suitable NVIDIA environment. It is pinned to RTX 3060 / SM86. See [GPU instructions](ckks_fides/README.md) before building on another GPU.
 
-원본 ONNX 가중치는 포함되어 있습니다. 증류한 학생 체크포인트 `models/`, 개인 데이터 `data/`, 캐시 `assets/`, 측정 결과·보관 코드 `artifacts*/`, 기존 연구 노트 `docs/`는 로컬에 보존하고 Git에서 제외합니다. **학생 가중치는 현재 별도 배포하지 않으며**, 위 설정으로 학습하거나 기존 로컬 `final.pt`를 지정해야 합니다. 실행 코드와 테스트는 Git에 포함할 수 있습니다.
+## Recorded results
 
-## 저자 원본 안내
+These are preserved Spaghetti 3k measurements, not benchmarks rerun on each checkout. The machine used an Intel Core i7-12700F, 32 GiB RAM, two CPU threads, and an RTX 3060 with 12 GB VRAM. CKKS used ring dimension 65,536, 32,768 slots, depth budget 30, and a 40-bit scale. The graph finishes at level 29 with two output ciphertexts.
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1EFQ5R8FS5KrzOagKNiRBDcJhj1elPOz2?usp=sharing)
+### Distillation fidelity
 
+On 200 held-out faces, comparing **student output directly with teacher output**:
 
-This project provides a **PyTorch-based implementation** for training neural style transfer models using the **XiNet architecture**. The main training workflow is contained in `train_notebook.ipynb`, which demonstrates how to set up the dataset, configure training parameters, load models, compute losses, and run the training loop.
+| Metric | Student |
+|---|---:|
+| Median SSIM ↑ | 0.7538733 |
+| Median PSNR ↑ | 27.67726 dB |
+| Mean normalized MSE ↓ | 0.006963508 |
 
-## Key Features
-- Multiple style image options (see `images/` directory)
-- Configurable training parameters for different styles
-- Uses VGG, CLIP, and custom Transformer networks
+These measure teacher-output reproduction, not input preservation or an absolute measure of artistic quality. Plaintext student forward latency was 5.9744 ms on CPU and 0.9555 ms on GPU (medians; FP32, batch 1, resident inputs/weights, no I/O or transfers).
 
-## Usage
-1. Install dependencies from `requirements.txt`.
-2. Place your style images in the `images/` directory.
-3. Adjust configuration cells in the notebook as needed.
-4. Run `train_notebook.ipynb` to start training.
+### Encrypted inference
 
-## Requirements
-- Python 3.8+
-- PyTorch
-- torchvision
-- tqdm
-- numpy
-- COCO2017 dataset (or your own image dataset)
+Two fixed 128 × 128 faces (`166936`, `168943`); times below are means across the two inputs. Memory and raw FP32-reference errors are maxima across the inputs.
 
-> For more details, see comments in the notebook cells.
+| CPU encoder/FMA experiment | Server time including streamed encoding | Peak host RSS | Max error, pixel units |
+|---|---:|---:|---:|
+| Naive CPU | 565.905 s | 6.333 GiB | 0.005284 |
+| Optimized CPU | 334.674 s | 6.333 GiB | 0.011677 |
+
+The optimized implementation was **1.69× faster** in this preserved comparison. It reused a historical baseline and independent keys; it is not a repeated statistical study.
+
+| Separate streamed CPU/GPU experiment | Preparation-excluded segments | Actual server wall time | Peak host RSS | Max error, pixel units |
+|---|---:|---:|---:|---:|
+| OpenFHE CPU adapter | 169.304 s | 308.458 s | 6.337 GiB | 0.008554 |
+| FIDESlib GPU adapter | 120.532 s | 281.050 s | 6.930 GiB | 0.019112 |
+
+The GPU path was **1.405× faster** for preparation-excluded segments and **1.098× faster** for actual server wall time. Device-wide GPU memory reached 11.802 GiB. CPU/GPU library versions and primitives differ, so this compares complete implementation paths. One run per input/backend was recorded.
+
+Preparation is performed in small streamed batches and subtracted from the online segments; no full encoded-weight cache is materialized. Transfers, allocation, and synchronization remain included. These segments are not measured latency for a service with resident pre-encoded weights. The two tables use different benchmark paths and runs and should not be combined into one speedup chain. Context/key setup and client encryption/decryption are recorded separately from server time.
+
+The [ablation results](ablation/README.md) additionally separate BSGS, delayed rescaling, HerPN folding, and residual gain folding. Full-model delayed rescaling improved preparation-excluded median time by 2.187×; other effects depend on the layer and modulus-chain settings.
+
+## Data and result availability
+
+The public ONNX checkpoints are tracked under `pretrained/`. Student checkpoints (`models/`), datasets (`data/`), caches (`assets/`), and raw experiments (`artifacts*/`) are excluded from Git. Train a student using the commands above or supply an existing compatible checkpoint. The figures are included under `figures/`.

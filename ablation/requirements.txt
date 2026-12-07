@@ -1,0 +1,2 @@
+# Plotting only; model dependencies come from the project's existing environment.
+matplotlib>=3.8,<4
