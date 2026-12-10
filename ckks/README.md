@@ -94,7 +94,7 @@ ckks/build/xinet_ckks_naive encrypted artifacts/ckks_payload/weights.bin artifac
 ckks/build/xinet_ckks encrypted artifacts/ckks_payload/weights.bin artifacts/ckks_optimized_run artifacts/ckks_payload/astronaut.bin
 ```
 
-Multiple sample `.bin` paths may follow the output directory. To reproduce the recorded input selection, export `assets/celeba_2400/val/166936.jpg` and `168943.jpg` instead of the example image, and pass both generated sample payloads. To use the preserved measured model, substitute `models/aespa_freeze1000_v1/spaghetti/herpn_frozen/final.pt` for the newly trained checkpoint.
+Multiple sample `.bin` paths may follow the output directory. To reproduce the recorded input selection, export `assets/celeba_2400/val/166936.jpg` and `168943.jpg` instead of the example image, and pass both generated sample payloads. The examples use the preserved measured checkpoint at `models/student_herpn/spaghetti/c64/aespa_herpn_freeze1000/final.pt`.
 
 The naive executable also accepts `--stop=N` for graph-prefix diagnostics. Prefix runs are not full inference. The optimized executable supports `micro`, `encrypted`, and `fused`; the planning/plaintext commands belong to `xinet_ckks_naive`.
 

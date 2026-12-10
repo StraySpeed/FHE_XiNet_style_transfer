@@ -83,7 +83,7 @@ models/student_herpn/spaghetti/c64/aespa_herpn_freeze1000/
   final.pt   # Folded polynomial student for plaintext and CKKS inference
 ```
 
-The preserved measured checkpoint is locally stored at `models/aespa_freeze1000_v1/spaghetti/herpn_frozen/final.pt`; its companion `last.pt` is used for ablation. The unified pipeline uses the new output path above. The alternate curriculum configuration and legacy checkpoint loaders remain available for compatibility; they are not the source of the reported results.
+All examples use `models/student_herpn/spaghetti/c64/aespa_herpn_freeze1000/` for the Spaghetti 3k checkpoints: `final.pt` for inference and the matching `last.pt` for ablation. The preserved measured checkpoints are available locally in this directory. The alternate curriculum configuration and legacy checkpoint loaders remain available for compatibility; they are not the source of the reported results.
 
 ## Run the student and export for CKKS
 

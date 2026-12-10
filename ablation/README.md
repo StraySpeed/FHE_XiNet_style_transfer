@@ -122,7 +122,7 @@ Prepare the two-face experiment with the training checkpoint produced by the mai
 python ablation/run.py prepare --checkpoint models/student_herpn/spaghetti/c64/aespa_herpn_freeze1000/last.pt --images assets/celeba_2400/val/166936.jpg assets/celeba_2400/val/168943.jpg --output artifacts/ablation_example/payload
 ```
 
-**Use `last.pt`, not `final.pt`.** The original BN statistics and unfolded residual gains are needed to evaluate H/G independently. The tool deliberately rejects an already folded export. For the exact preserved measured model, substitute `models/aespa_freeze1000_v1/spaghetti/herpn_frozen/last.pt`. These weights and CelebA images are local assets, not included in Git; use your own images if needed.
+**Use `last.pt`, not `final.pt`.** The original BN statistics and unfolded residual gains are needed to evaluate H/G independently. The tool deliberately rejects an already folded export. The matching preserved training checkpoint is stored at `models/student_herpn/spaghetti/c64/aespa_herpn_freeze1000/last.pt`, as used in the examples. These weights and CelebA images are local assets, not included in Git; use your own images if needed.
 
 Preparation converts the model to FP64 before folding, stores references for all four H/G combinations, and verifies folding parity. It does not overwrite the checkpoint. `weights.bin` contains small ordinary FP64 tensors, not a CKKS-encoded weight cache. FP64-folded coefficients need not have the same rounding as the separately exported FP32 `final.pt`.
 
@@ -303,7 +303,7 @@ fused multiply-add, BSGS-128, HerPN/gain folding, delayed rescaling, and tile si
 
 ```bash
 python ablation/run.py build
-python scripts/export_ckks.py --checkpoint models/aespa_freeze1000_v1/spaghetti/herpn_frozen/final.pt --images assets/celeba_2400/val/166936.jpg assets/celeba_2400/val/168943.jpg --output artifacts/rotation_example/payload
+python scripts/export_ckks.py --checkpoint models/student_herpn/spaghetti/c64/aespa_herpn_freeze1000/final.pt --images assets/celeba_2400/val/166936.jpg assets/celeba_2400/val/168943.jpg --output artifacts/rotation_example/payload
 python ablation/rotation_keys.py --payload artifacts/rotation_example/payload --output artifacts/rotation_example/comparison --repeats 2
 
 # Regenerate the validated report in a new directory

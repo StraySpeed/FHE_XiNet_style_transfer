@@ -75,7 +75,7 @@ export OMP_NUM_THREADS=2
 ~/fhe-xinet-fides-v1/app-cpu150/xinet_streamed run artifacts/ckks_payload/weights.bin artifacts/streamed_cpu_run artifacts/ckks_payload/astronaut.bin --tile=8
 ```
 
-Every output directory must be new. Multiple input payloads may follow the output path; filename stems must be unique. The recorded comparison exported the preserved `models/aespa_freeze1000_v1/spaghetti/herpn_frozen/final.pt` checkpoint and the two faces `assets/celeba_2400/val/166936.jpg` and `168943.jpg`. Those local weights and images are not included in Git.
+Every output directory must be new. Multiple input payloads may follow the output path; filename stems must be unique. The recorded comparison used the preserved checkpoint now stored at `models/student_herpn/spaghetti/c64/aespa_herpn_freeze1000/final.pt` and the two faces `assets/celeba_2400/val/166936.jpg` and `168943.jpg`. Those local weights and images are not included in Git.
 
 `micro` checks arithmetic primitives; `run` evaluates the full 28-stage graph. `--stop=N` evaluates only a prefix and must not be reported as full inference. `--tile` accepts 1–16 and defaults to 8; it limits staged convolution plaintexts, not the image batch size. Commands immediately use the selected hardware. The GPU backend selects device 0 among visible CUDA devices.
 
