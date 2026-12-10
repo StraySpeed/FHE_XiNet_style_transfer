@@ -1,4 +1,4 @@
-"""Image preprocessing, deterministic batches and verified teacher-output caches."""
+"""Image preprocessing, deterministic batches and verified Spaghetti cache generation."""
 import hashlib
 import json
 from pathlib import Path
@@ -13,6 +13,7 @@ from .checkpoints import save, json_save
 
 CACHE_FORMAT = "native-fixed-teacher-pairs-v1"
 FORMAT = "native-activation-control-v1"
+CACHE_STYLES = ("spaghetti",)
 
 
 def image_tensor(path):
@@ -105,7 +106,8 @@ def prepare_pilot(data, cache, count=128, seed=11, batch_size=8):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {"dataset": metadata, "styles": {}}
         if manifest["dataset"] != metadata:
             raise ValueError("Cache dataset/selection differs; choose another --cache")
-        for style, spec in MODELS.items():
+        for style in CACHE_STYLES:
+            spec = MODELS[style]
             path = cache / f"{style}.pt"
             teacher_hash = sha256(spec.checkpoint_path)
             if style in manifest["styles"]:
@@ -181,17 +183,18 @@ def prepare(data, cache, seed=11, train_count=1800, batch_size=4):
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             if manifest["dataset"] != dataset:
                 raise ValueError("Cache dataset changed")
-            for filename, h in manifest["files"].items():
-                if sha256(cache/filename) != h:
-                    raise ValueError(f"Cache checksum mismatch: {filename}")
-            for style,h in manifest["teachers"].items():
-                if sha256(MODELS[style].checkpoint_path) != h:
-                    raise ValueError("Teacher changed")
+            # Reuse only the requested style. Legacy mixed caches remain intact
+            # and do not require unrelated Picasso files or teacher weights.
+            for style in CACHE_STYLES:
+                if style not in manifest.get("teachers", {}):
+                    raise ValueError(f"Cache has no {style} targets; use a fresh destination")
+                load_data(cache, style)
             return manifest
         if any(p.name != ".lock" for p in cache.iterdir()):
             raise FileExistsError("Incomplete cache; use a fresh destination")
         manifest = {"format": FORMAT, "dataset": dataset, "device": "cpu", "files": {}, "teachers": {}}
-        for style, spec in MODELS.items():
+        for style in CACHE_STYLES:
+            spec = MODELS[style]
             teacher_hash = sha256(spec.checkpoint_path)
             teacher, info = load_checkpoint(spec.checkpoint_path)
             if (info["style"], info["source_sha256"]) != (style, spec.sha256):

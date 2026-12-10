@@ -1,4 +1,4 @@
-"""Prepare teacher pairs separately from training, without overwriting valid caches."""
+"""Prepare Spaghetti teacher pairs only, without overwriting valid caches."""
 import argparse
 import os
 

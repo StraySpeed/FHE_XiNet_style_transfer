@@ -50,19 +50,19 @@ Run commands from the repository root. Use a Python 3.10 virtual environment for
 
 ```bash
 python -m pip install -e ".[distill,dev]"
-python scripts/download_assets.py --style all
-python scripts/convert_checkpoint.py --style all
-python scripts/validate_checkpoint.py --style all
+python scripts/download_assets.py --style spaghetti
+python scripts/convert_checkpoint.py --style spaghetti
+python scripts/validate_checkpoint.py --style spaghetti
 python scripts/infer.py --checkpoint models/spaghetti/xinet_pytorch.pt --image assets/astronaut.png --output artifacts/teacher_example.png
 ```
 
-The asset command verifies/downloads both public ONNX files and an example image. Conversion writes `models/picasso/xinet_pytorch.pt` and `models/spaghetti/xinet_pytorch.pt`. Both teachers are prepared because the data-cache builder currently generates targets for both styles.
+The asset command verifies/downloads the public Spaghetti ONNX file and an example image. Conversion writes `models/spaghetti/xinet_pytorch.pt`. The data-cache builder generates Spaghetti targets only, in both `mapped` and `pilot` formats; no Picasso teacher checkpoint is required.
 
 The parity validator uses real and synthetic 128 × 128 inputs. Spaghetti has a known synthetic-gradient case that exceeds the ONNX/PyTorch tolerance, so validation can return exit code 1; inspect the per-input report rather than assuming universal parity.
 
 ## Distill the selected student
 
-The optional CelebA helper downloads verified source files and selects 2,000 train / 200 validation / 200 test images. The cache builder splits those 2,000 training images into 1,800 training and 200 calibration examples. The dataset and caches are not included in Git. Reuse an existing prepared dataset instead of rerunning the split command on the same output directory.
+The optional CelebA helper downloads verified source files and selects 2,000 train / 200 validation / 200 test images. The cache builder splits those 2,000 training images into 1,800 training and 200 calibration examples. The dataset and caches are not included in Git. Reuse an existing prepared dataset instead of rerunning the split command on the same output directory. Existing mixed-style caches can reuse their verified Spaghetti data without Picasso weights; their files and manifests are left unchanged. A mapped cache without Spaghetti targets requires a new cache directory.
 
 ```bash
 python scripts/prepare_celeba.py --output assets/celeba_2400
@@ -73,7 +73,7 @@ python scripts/distill.py --config configs/student_herpn.json --style spaghetti
 
 For a custom dataset, supply a directory containing disjoint `train/` and `val/` folders to `prepare_data.py`; the training folder must contain more than 1,800 images to leave a nonempty calibration split. The teacher and student do not need to have been trained on the same original dataset.
 
-[student_herpn.json](configs/student_herpn.json) defaults to CPU. Add `--device cuda` with a compatible CUDA-enabled PyTorch installation to train on GPU. Use `--output models/my_run` for a separate run, or `--resume` with the same configuration to resume an existing compatible checkpoint.
+[student_herpn.json](configs/student_herpn.json) defaults to Spaghetti on CPU, as does the optional [curriculum configuration](configs/student_relu_herpn.json). Add `--device cuda` with a compatible CUDA-enabled PyTorch installation to train on GPU. Use `--output models/my_run` for a separate run, or `--resume` with the same configuration to resume an existing compatible checkpoint.
 
 The default output folder is:
 
