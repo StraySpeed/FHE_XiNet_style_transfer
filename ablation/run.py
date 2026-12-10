@@ -1,4 +1,4 @@
-"""Single entry point: prepare, build, plan, validate, micro, benchmark, profiles, activation, report."""
+"""Single entry point for optimization ablations and client/communication audits."""
 import argparse
 import json
 import os
@@ -69,7 +69,12 @@ def experiment(args):
         raise ValueError("Backend fixes two threads, 40/60 bit moduli and 32768 slots")
     if cfg["max_abs_pixels"] != .1 or cfg["rmse_pixels"] != .01 or cfg["fused_multiply_add"]:
         raise ValueError("Backend uses fixed precision gates and ordinary multiply/add")
-    selected = arms(args.arms)
+    selected = arms(args.arms or cfg.get("arms"))
+    if cfg.get("factor_design") == "BFD":
+        for arm in selected:
+            factors = parse_arm(arm)
+            if factors["herpn_fold"] != factors["gain_fold"]:
+                raise ValueError("BFD design requires HerPN and residual gain folding to switch together")
     payload, manifest = checked_payload(args.payload)
     samples = manifest["samples"]
     if args.samples:
@@ -130,6 +135,32 @@ def experiment(args):
     return 0 if all(j["status"] == "completed" for j in protocol["jobs"]) else 2
 
 
+def client_cost(args):
+    """Measure local client costs and binary sizes without storing serialized keys."""
+    if args.repeats < 2:
+        raise ValueError("At least two repeats required")
+    payload, manifest = checked_payload(args.payload)
+    if not args.binary.is_file():
+        raise FileNotFoundError("Build xinet_client_cost first")
+    output = new_dir(args.output)
+    command = [linux(args.binary), linux(payload / "weights.bin"), linux(output / "measurements"),
+               str(args.repeats), *[linux(payload / s["payload"]) for s in manifest["samples"]]]
+    protocol = dict(command="client", cpu_only=True, binary_sha256=sha(args.binary),
+                    source_hashes=source_hashes(), payload_manifest_sha256=sha(payload / "manifest.json"),
+                    payload=str(payload), samples=manifest["samples"], repeats=args.repeats,
+                    measurement="Real input encryption and binary serialization; output is a level-29 ciphertext of the preserved plaintext reference, not full encrypted inference",
+                    storage="Counting sink for keys; bounded memory buffers for ciphertext round trips; no serialized secrets written")
+    save(output / "protocol.json", protocol)
+    result = invoke(command, output / "client.log", args.timeout_seconds)
+    protocol["execution"] = result
+    save(output / "protocol.json", protocol)
+    if result["returncode"] == 0:
+        from ablation.client_report import report
+        report(output)
+    print(json.dumps(result))
+    return result["returncode"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -139,6 +170,12 @@ def main():
     prepare.add_argument("--checkpoint", type=Path, required=True)
     prepare.add_argument("--images", type=Path, nargs="+", required=True)
     prepare.add_argument("--output", type=Path, required=True)
+    client = sub.add_parser("client", help="CPU client timings and exact serialized sizes; no full HE model evaluation")
+    client.add_argument("--payload", type=Path, required=True)
+    client.add_argument("--output", type=Path, required=True)
+    client.add_argument("--binary", type=Path, default=ROOT / "ablation/build/xinet_client_cost")
+    client.add_argument("--repeats", type=int, default=20)
+    client.add_argument("--timeout-seconds", type=int, default=600)
     for command in ("plan", "plain", "validate", "micro", "benchmark"):
         p = sub.add_parser(command)
         p.add_argument("--payload", type=Path, required=True)
@@ -168,6 +205,8 @@ def main():
     r.add_argument("--runs", type=Path, required=True)
     r.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.command == "client":
+        return client_cost(args)
     if args.command == "build":
         subprocess.run(native(["cmake", "-S", linux(ROOT / "ablation/cpp"), "-B", linux(args.build_dir), "-DCMAKE_BUILD_TYPE=Release"]), check=True)
         subprocess.run(native(["cmake", "--build", linux(args.build_dir), "-j", "2"]), check=True)

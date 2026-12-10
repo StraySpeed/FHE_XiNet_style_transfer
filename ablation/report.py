@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import statistics
 import warnings
-from ablation.common import new_dir, save
+from ablation.common import new_dir, save, parse_arm
 
 
 def summarize(protocol, root):
@@ -23,6 +23,10 @@ def summarize(protocol, root):
                "skipped": sum(j["status"] == "skipped" for j in jobs),
                "failed_or_timeout": sum(j["status"] in ("failed", "timeout") for j in jobs),
                "measured": len(measured), "precision_passes": sum(m["precision_pass"] for m in measured)}
+        if protocol.get("config", {}).get("factor_design") == "BFD":
+            f = parse_arm(arm)
+            row.update(bsgs=f["bsgs"], folding=f["herpn_fold"], delay=f["delay"],
+                       display_arm=f"B{f['bsgs']}F{f['herpn_fold']}D{f['delay']}")
         # Even failed precision runs remain in the timing/error distribution.
         if measured:
             for key in ("server_seconds", "online_segment_seconds", "preparation_seconds", "peak_rss_kib"):
@@ -30,6 +34,12 @@ def summarize(protocol, root):
                 row[key + "_median"] = statistics.median(values)
                 row[key + "_min"] = min(values)
                 row[key + "_max"] = max(values)
+            for key in ("context_seconds", "keygen_seconds", "encryption_seconds", "decryption_seconds"):
+                if all(key in m for m in measured):
+                    values = [m[key] for m in measured]
+                    row[key + "_median"] = statistics.median(values)
+                    row[key + "_min"] = min(values)
+                    row[key + "_max"] = max(values)
             row["max_abs_pixels"] = max(m["vs_variant_fp64"]["max_abs_pixels"] for m in measured)
             row["rmse_pixels_max"] = max(m["vs_variant_fp64"]["rmse_pixels"] for m in measured)
             row["final_level"] = measured[0]["final_level"]
@@ -37,10 +47,10 @@ def summarize(protocol, root):
         groups[arm] = row
     # Speedup requires the same image/repeat set and all successful measurements.
     base = groups.get("B0D0H0G0")
-    if base and base["measured"] and base["completed"] == base["requested"]:
+    if base and base["measured"] and base["completed"] == base["requested"] == base["measured"] == base["precision_passes"]:
         baseline_keys = {(m["sample"], m["repeat"]) for m in base["runs"]}
         for row in groups.values():
-            if row["completed"] == row["requested"] and {(m["sample"], m["repeat"]) for m in row["runs"]} == baseline_keys:
+            if row["completed"] == row["requested"] == row["measured"] == row["precision_passes"] and {(m["sample"], m["repeat"]) for m in row["runs"]} == baseline_keys:
                 row["online_speedup_vs_0000"] = base["online_segment_seconds_median"] / row["online_segment_seconds_median"]
     return list(groups.values())
 
@@ -64,7 +74,9 @@ def report(runs, output):
     for r in rows:
         def value(k, divisor=1):
             return f"{r[k]/divisor:.6g}" if k in r else "—"
-        lines.append(f"| {r['arm']} | {r['completed']}/{r['requested']} | {r['skipped']} | {r['failed_or_timeout']} | {value('online_segment_seconds_median')} | {value('server_seconds_median')} | {value('peak_rss_kib_max', 1024**2)} | {value('max_abs_pixels')} | {value('rmse_pixels_max')} | {value('final_level')} |")
+        lines.append(f"| {r.get('display_arm', r['arm'])} | {r['completed']}/{r['requested']} | {r['skipped']} | {r['failed_or_timeout']} | {value('online_segment_seconds_median')} | {value('server_seconds_median')} | {value('peak_rss_kib_max', 1024**2)} | {value('max_abs_pixels')} | {value('rmse_pixels_max')} | {value('final_level')} |")
+    if protocol.get("config", {}).get("factor_design") == "BFD":
+        lines += ["", "Three-factor display: B=BSGS, F=both HerPN and residual gain folding, D=delayed rescaling. F=0 means H=G=0; F=1 means H=G=1."]
     lines += ["", "Online segment sums exclude streamed plaintext preparation; they are not resident-cache request latency.",
               "No full encoded-weight cache was generated. Independent fresh keys are used in each subprocess.",
               "All arms in this directory share Q/P, ring dimension and slots. CPU-only; standard encoding; no fused multiply-add.",

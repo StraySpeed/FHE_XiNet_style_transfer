@@ -22,4 +22,5 @@ tmp/
 
 # User-provided datasets.
 /data/
+figures/ablation_report
 tests/

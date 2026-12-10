@@ -52,7 +52,7 @@ def latency(path, rows):
         for pos, value, maximum in zip(y+offset, center, high):
             ax.annotate(f"{value:.3f}", (maximum, pos), xytext=(5, 0), textcoords="offset points",
                         va="center", fontsize=8)
-    ax.set_yticks(y, [r["arm"] for r in measured])
+    ax.set_yticks(y, [r.get("display_arm", r["arm"]) for r in measured])
     ax.invert_yaxis()
     ax.set_xlim(0, max(largest*1.23, .01))
     ax.set_xlabel("Seconds; median with observed min–max")

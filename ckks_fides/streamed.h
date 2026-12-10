@@ -2,8 +2,9 @@
 #include "backend.h"
 
 namespace fxgpu {
-class Server {
-    Backend& b;
+template<class Engine>
+class BasicServer {
+    Engine& b;
     const Weights& w;
     const Programs& programs;
     size_t tile_limit;
@@ -11,7 +12,7 @@ public:
     Meter meter;
     Counts counts;
     size_t maximum_prepared_plaintexts=0;
-    Server(Backend& backend,const Weights& weights,const Programs& plans,size_t tile)
+    BasicServer(Engine& backend,const Weights& weights,const Programs& plans,size_t tile)
       :b(backend),w(weights),programs(plans),tile_limit(tile),meter(backend){check(tile>0&&tile<=16,"Tile must be 1..16");}
 
     PT constant(const Vec& v,unsigned level){PT p;meter.prepare([&]{p=b.encode(v,level);});counts.encode++;
@@ -83,4 +84,6 @@ public:
         }});return out;
     }
 };
+// Preserve the production CPU/GPU API and default arithmetic path.
+using Server = BasicServer<Backend>;
 }

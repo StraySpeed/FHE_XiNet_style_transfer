@@ -1,7 +1,5 @@
-torch == 2.5.1
-torchinfo == 1.8.0
-matplotlib
-numpy == 2.0.2
-opencv-python
-onnxruntime
-thop
+# Complete source-checkout environment (Python 3.10 or 3.11).
+# Includes the editable package, training, plots, tests, and preserved upstream tools.
+# Install from the repository root: python -m pip install -r requirements.txt
+# OpenFHE, FIDESlib, CMake and CUDA are native dependencies; see SUBMISSION_GUIDE_KO.md.
+-e .[distill,ablation,legacy,dev]

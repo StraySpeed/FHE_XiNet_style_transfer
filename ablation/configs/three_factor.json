@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "factor_design": "BFD",
+  "factors": ["bsgs", "folding", "delay"],
+  "folding": "HerPN and residual gain folding switched together",
+  "arms": ["B0D0H0G0", "B0D1H0G0", "B0D0H1G1", "B0D1H1G1", "B1D0H0G0", "B1D1H0G0", "B1D0H1G1", "B1D1H1G1"],
+  "depth": 51,
+  "scale_bits": 40,
+  "first_modulus_bits": 60,
+  "slots": 32768,
+  "threads": 2,
+  "rotation_cache_per_input": 64,
+  "repeats": 3,
+  "seed": 20261209,
+  "max_key_gib": 12,
+  "timeout_seconds": 7200,
+  "max_abs_pixels": 0.1,
+  "rmse_pixels": 0.01,
+  "encoder": "standard OpenFHE 1.5.0",
+  "fused_multiply_add": false,
+  "key_policy": "fresh independent keys per subprocess; no cross-arm paired-key claim"
+}
